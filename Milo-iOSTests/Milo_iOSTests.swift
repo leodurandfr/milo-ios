@@ -387,6 +387,22 @@ struct NowPlayingSourceCardTests {
                                     artwork: "/now-playing/bluetooth.jpg"))
     }
 
+    @Test("Une session connectée à moitié nommée montre la carte de sa source, comme l'écran de Milō")
+    func aHalfNamedConnectedSessionShowsItsSourceCard() throws {
+        // Un iPhone en Bluetooth qui nomme sa piste pendant que sa pochette se
+        // cherche encore, flux arrêté : l'écran de Milō dessine « Connecté à
+        // iPhone de Léo » (D14), et le push de Milō la carte Bluetooth.
+        let halfNamed = try state("""
+        {"source":"bluetooth","controls":["disconnect"],
+         "session":{"id":"4b","phase":"connected","title":"Says","artist":"Nils Frahm","album":null,
+           "artwork":null,"senders":["iPhone de Léo"],"duration_ms":null,"position":null},
+         "details":{"kind":"bluetooth","artwork_pending":true}}
+        """)
+        #expect(MiloSourceCard.shown(for: halfNamed) == nil)
+        #expect(MiloSourceCard.card(for: halfNamed) == MiloSourceCard.Card(
+            title: "Bluetooth", artist: "iPhone de Léo", artwork: "/now-playing/bluetooth.jpg"))
+    }
+
     @Test("Une source au repos montre son nom, sans émetteur")
     func anIdleSourceShowsItsName() throws {
         #expect(try card("""
