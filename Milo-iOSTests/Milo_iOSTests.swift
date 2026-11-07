@@ -334,7 +334,8 @@ struct StationPrimingTests {
     }
 }
 
-/// Ce que montre la carte de l'écran verrouillé quand rien ne porte de titre.
+/// Ce que montre la carte de l'écran verrouillé quand rien n'est nommé : pas de
+/// titre, ou une session connectée sans son titre, son artiste et sa pochette.
 ///
 /// L'app ne ferme plus la carte — elle le faisait pour tout état sans titre,
 /// pendant que le push de Milō en gardait une, d'où un Mac qui perdait son
