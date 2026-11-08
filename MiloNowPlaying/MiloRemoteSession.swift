@@ -168,7 +168,9 @@ final class MiloRemoteSession: @MainActor RemoteMediaSessionRepresentable {
             \(Self.levelsLine(attributes.devices.map { ($0.id, $0.volume) }), privacy: .public) \
             — pid \(getpid(), privacy: .public) instance \(ObjectIdentifier(self).debugDescription, privacy: .public)
             """)
-        Self.trace("update reçu")
+        let shownTitle = attributes.currentTrack?.title ?? "sans titre"
+        let shownArt = attributes.currentTrack?.artworkURL.map(Self.artworkTag) ?? "sans pochette"
+        Self.trace("update reçu — \(shownTitle) · \(shownArt)")
 
         registerPushTokenIfNeeded(occasion: "update")
     }
@@ -269,6 +271,7 @@ final class MiloRemoteSession: @MainActor RemoteMediaSessionRepresentable {
         // est allé chercher le contenu — et donc que l'absence de pochette se
         // joue en aval, pas faute d'avoir été construite.
         let cover = artwork(for: track)
+        Self.traceContent(Self.contentID(track), title: track.title, artwork: track.artworkURL)
         miloLog.info("""
             content lu : \(track.id, privacy: .public) — \
             pochette \(cover == nil ? "absente" : "présente", privacy: .public)
@@ -292,6 +295,12 @@ final class MiloRemoteSession: @MainActor RemoteMediaSessionRepresentable {
             duration: track.duration > 0 ? .finite(track.duration) : .live,
             artwork: cover
         )
+    }
+
+    /// La fin d'une URL de pochette, assez pour la reconnaître dans la trace.
+    nonisolated static func artworkTag(_ raw: String) -> String {
+        let path = URL(string: raw)?.path ?? raw
+        return String(path.suffix(28))
     }
 
     /// L'identité du contenu pour le système : la piste **et** sa pochette.
@@ -349,6 +358,11 @@ final class MiloRemoteSession: @MainActor RemoteMediaSessionRepresentable {
                 FOURNISSEUR APPELÉ id=\(raw, privacy: .public) \
                 taille=\(size.width, privacy: .public)x\(size.height, privacy: .public)
                 """)
+            // Aussi dans la trace : écran verrouillé, c'est le seul journal
+            // lisible sans `sudo`, et une pochette absente se joue ici ou nulle
+            // part — demandée ou pas, servie ou pas.
+            let tag = Self.artworkTag(raw)
+            Self.trace("pochette demandée \(tag)")
 
             // Le fichier déposé par l'app, rendu **brut**, sans le décoder.
             //
@@ -389,6 +403,7 @@ final class MiloRemoteSession: @MainActor RemoteMediaSessionRepresentable {
                     cache servi brut : \(data.count, privacy: .public) o \
                     format \(Self.formatTag(data), privacy: .public)
                     """)
+                Self.trace("pochette servie du cache \(tag)")
                 return try ArtworkRepresentation(data: data)
             }
             miloLog.info("cache absent ou vide, repli sur le réseau")
@@ -417,7 +432,13 @@ final class MiloRemoteSession: @MainActor RemoteMediaSessionRepresentable {
             var request = URLRequest(url: url)
             request.setValue("image/jpeg", forHTTPHeaderField: "Accept")
 
-            let (data, code) = try await Self.downloadArtwork(request, from: url)
+            let downloaded: Data, code: Int
+            do {
+                (downloaded, code) = try await Self.downloadArtwork(request, from: url)
+            } catch {
+                Self.trace("pochette : téléchargement échoué \(tag) — \(error.localizedDescription)")
+                throw error
+            }
 
             // Déposé pour la fois d'après, ici et pas ailleurs : c'est le seul
             // endroit de l'extension que le système attend, donc le seul où une
@@ -455,7 +476,24 @@ final class MiloRemoteSession: @MainActor RemoteMediaSessionRepresentable {
             // Elle ne refuse que ce qui a été *mesuré* comme inaffichable. Un
             // PNG passe : rien ne l'a jamais incriminé, et le refuser priverait
             // d'image une pochette parfaitement valide.
+            //
+            // Et elle est atteinte : Radio France sert ses pochettes en WebP
+            // quel que soit l'`Accept` (08/11/2026). Converties ici, en JPEG,
+            // plutôt que jetées — ce qui ne se décode pas est jeté comme avant.
+            var data = downloaded
+            var convertedFrom: String?
+            if !MiloAPIClient.isDisplayableArtwork(data),
+               let jpeg = MiloAPIClient.jpegNormalized(data) {
+                convertedFrom = Self.formatTag(data)
+                miloLog.notice("""
+                    réseau : \(Self.formatTag(data), privacy: .public) converti en JPEG \
+                    (\(data.count, privacy: .public) → \(jpeg.count, privacy: .public) o) \
+                    depuis \(url.absoluteString, privacy: .public)
+                    """)
+                data = jpeg
+            }
             guard MiloAPIClient.isDisplayableArtwork(data) else {
+                Self.trace("pochette inaffichable \(tag) — \(Self.formatTag(data)), HTTP \(code)")
                 miloLog.error("""
                     réseau : octets inaffichables, rien mis en cache — \
                     format \(Self.formatTag(data), privacy: .public) \
@@ -478,6 +516,8 @@ final class MiloRemoteSession: @MainActor RemoteMediaSessionRepresentable {
                let file = MiloAPIClient.artworkCacheFile(for: raw) {
                 try? data.write(to: file, options: .atomic)
             }
+            let converted = convertedFrom.map { ", convertie depuis \($0)" } ?? ""
+            Self.trace("pochette servie du réseau \(tag) — \(data.count) o\(converted)")
             return try ArtworkRepresentation(data: data)
         }
     }
@@ -846,6 +886,21 @@ final class MiloRemoteSession: @MainActor RemoteMediaSessionRepresentable {
     /// Par session : deux sessions vivantes au même niveau alterneraient
     /// sinon, et chaque lecture écrirait sa ligne.
     nonisolated(unsafe) private static var lastBase: [String: String] = [:]
+
+    /// Le dernier contenu tracé : `content` est relu à chaque changement
+    /// observé, et le tracer à chaque lecture noierait la trace.
+    nonisolated(unsafe) private static var lastContent: String?
+
+    /// Une ligne par contenu neuf lu par le système — ce qui dit si la carte a
+    /// relu la piste après un push, et sous quelle pochette.
+    nonisolated private static func traceContent(_ id: String, title: String?, artwork: String?) {
+        traceLock.lock()
+        let changed = id != lastContent
+        lastContent = id
+        traceLock.unlock()
+        guard changed else { return }
+        trace("contenu lu — \(title ?? "sans titre") · \(artwork.map(artworkTag) ?? "sans pochette")")
+    }
 
     nonisolated private static func traceBase(session: String, _ base: String) {
         traceLock.lock()

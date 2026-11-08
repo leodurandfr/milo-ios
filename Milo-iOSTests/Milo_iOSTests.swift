@@ -1137,3 +1137,27 @@ struct APSEnvironmentTests {
     }
 }
 
+/// Ce que l'extension rend au système pour une pochette en WebP.
+///
+/// Radio France sert les pochettes de FIP en WebP quel que soit l'`Accept`
+/// (08/11/2026), et le système n'affiche pas le WebP : l'extension le convertit.
+struct ArtworkConversionTests {
+
+    /// Un WebP VP8 de 1×1, le plus petit qui se décode.
+    private let webp = Data(base64Encoded: "UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=")!
+
+    @Test("Un WebP n'est pas affichable tel quel, et devient un JPEG qui l'est")
+    func aWebPBecomesADisplayableJPEG() throws {
+        #expect(!MiloAPIClient.isDisplayableArtwork(webp))
+
+        let jpeg = try #require(MiloAPIClient.jpegNormalized(webp))
+
+        #expect(MiloAPIClient.isJPEG(jpeg))
+        #expect(MiloAPIClient.isDisplayableArtwork(jpeg))
+    }
+
+    @Test("Ce qui ne se décode pas n'est pas converti")
+    func garbageIsNotConverted() {
+        #expect(MiloAPIClient.jpegNormalized(Data("pas une image".utf8)) == nil)
+    }
+}
