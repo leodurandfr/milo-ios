@@ -25,6 +25,12 @@ struct MiloNowPlayingExtension: RemoteMediaSessionExtension {
         // reconnaît une requête destinée à Milō.
         MiloAPIClient.prefersHostname = true
         MiloAPIClient.scopedTransport = { try await MiloScopedHTTP.perform($0) }
+
+        // Lu maintenant, tant que le bundle existe : le premier token de
+        // session peut n'arriver qu'après une réinstallation, qui supprime ce
+        // dossier sous un processus encore vivant — voir `apsEnvironment`.
+        let environment = MiloAPIClient.apsEnvironment
+        miloLog.notice("environnement APNs : \(environment ?? "illisible", privacy: .public)")
     }
 
     var configuration: RemoteMediaSessionExtensionConfiguration<Self> {

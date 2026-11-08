@@ -1090,3 +1090,50 @@ struct SystemVolumeModelTests {
         #expect(command.level == 0)
     }
 }
+
+/// L'environnement APNs déclaré à Milō pour chaque token.
+///
+/// Un mauvais environnement ne se voit nulle part sur le téléphone : Milō reçoit
+/// `BadDeviceToken`, purge le token, et la carte cesse d'être mise à jour.
+struct APSEnvironmentTests {
+
+    /// Un profil minimal : le plist en clair au milieu d'octets quelconques,
+    /// comme dans le conteneur CMS signé.
+    private func profile(_ environment: String) -> Data {
+        Data("""
+            \u{30}\u{82}junk<?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0"><dict><key>Entitlements</key><dict>\
+            <key>aps-environment</key><string>\(environment)</string>\
+            </dict></dict></plist>trailing
+            """.utf8)
+    }
+
+    @Test("Un profil de développement vise le sandbox, un profil de production la production")
+    func theProfileDecides() {
+        #expect(MiloAPIClient.apsEnvironment(
+            profile: profile("development"), profilePresent: true, bundlePresent: true) == "sandbox")
+        #expect(MiloAPIClient.apsEnvironment(
+            profile: profile("production"), profilePresent: true, bundlePresent: true) == "production")
+    }
+
+    @Test("Sans profil, dans un bundle bien présent, c'est un build distribué")
+    func noProfileInALiveBundleIsADistributionBuild() {
+        #expect(MiloAPIClient.apsEnvironment(
+            profile: nil, profilePresent: false, bundlePresent: true) == "production")
+    }
+
+    @Test("Un profil présent mais illisible ne se devine pas")
+    func anUnreadableProfileIsNotGuessed() {
+        #expect(MiloAPIClient.apsEnvironment(
+            profile: nil, profilePresent: true, bundlePresent: true) == nil)
+    }
+
+    @Test("Un bundle supprimé par une réinstallation n'est pas un build distribué")
+    func aDeletedBundleIsNotADistributionBuild() {
+        // 08/11/2026, 12:43:40 : un processus d'extension d'avant la
+        // réinstallation déclarait « production », et Milō purgeait le token.
+        #expect(MiloAPIClient.apsEnvironment(
+            profile: nil, profilePresent: false, bundlePresent: false) == nil)
+    }
+}
+
