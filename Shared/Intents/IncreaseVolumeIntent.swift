@@ -37,7 +37,7 @@ struct IncreaseVolumeIntent: AppIntent {
             }
         }
 
-        // Lu après la synchro : `step_mobile_db` si Milō l'expose, sinon repli
+        // Lu après la synchro : `step_interface_db` si Milō l'expose, sinon repli
         let effectiveStep = MiloAPIClient.volumeStep()
 
         // Le backend borne le volume : on borne aussi l'affichage optimiste,
