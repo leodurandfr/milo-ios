@@ -30,13 +30,14 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneDidBecomeActive(_ scene: UIScene) {
         // La session ne se tient à jour que pendant que l'app est ouverte.
         if #available(iOS 27.0, *) { MiloNowPlayingBridge.startPump() }
-        // Called when the scene has moved from an inactive state to an active state.
-        // Use this method to restart any tasks that were paused (or not yet started) when the scene was inactive.
+        // Les boutons de volume règlent Milō tant que l'app est au premier plan.
+        MiloVolumeButtons.shared.sceneDidBecomeActive(window: window)
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
-        // Called when the scene will move from an active state to an inactive state.
-        // This may occur due to temporary interruptions (ex. an incoming phone call).
+        // Centre de contrôle, Face ID, app quittée : les boutons reviennent à
+        // l'iPhone, à son volume d'avant.
+        MiloVolumeButtons.shared.sceneWillResignActive()
     }
 
     func sceneWillEnterForeground(_ scene: UIScene) {

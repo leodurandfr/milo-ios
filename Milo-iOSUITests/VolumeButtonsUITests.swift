@@ -97,6 +97,43 @@ final class VolumeButtonsUITests: XCTestCase {
         }
     }
 
+    /// App **au premier plan**, rien d'autre : les boutons règlent-ils Milō
+    /// (`MiloVolumeButtons`) ? Le Mac lit `/api/volume/state` pendant ce temps.
+    /// Avec `TEST_RUNNER_VOLBENCH_CAPTURE_OFF=1` (xcodebuild retire le
+    /// préfixe), l'app est lancée capture coupée : c'est ce que fait iOS tout
+    /// seul, session Now Playing ouverte ou non.
+    ///
+    /// Les rafales de dix appuis traversent forcément un bord du volume de
+    /// l'iPhone (0,2 ou 0,8, cinq à six crans du centre) : c'est là que la
+    /// capture recentre, et qu'un recentrage pouvait se lire comme un appui.
+    @MainActor
+    func testForegroundPresses() throws {
+        let app = XCUIApplication()
+        let captureOff = ProcessInfo.processInfo.environment["VOLBENCH_CAPTURE_OFF"] == "1"
+        if captureOff {
+            app.launchArguments += ["-MiloVolumeButtonsOff", "YES"]
+        }
+        app.launch()
+        // Le temps que la page de Milō s'affiche : la capture l'attend.
+        sleep(6)
+        print("VOLBENCH FOREGROUND capture=\(captureOff ? "off" : "on") \(Date().timeIntervalSince1970)")
+
+        for button: XCUIDevice.Button in [.volumeUp, .volumeUp, .volumeUp,
+                                          .volumeDown, .volumeDown] {
+            press(button, pause: 2.5)
+        }
+        // Rapprochés, comme un doigt.
+        for _ in 0..<4 { press(.volumeUp, pause: 0.25) }
+        sleep(2)
+        for _ in 0..<4 { press(.volumeDown, pause: 0.25) }
+        sleep(3)
+        // Un bouton maintenu, dans chaque sens, à travers un bord.
+        for _ in 0..<10 { press(.volumeUp, pause: 0.2) }
+        sleep(3)
+        for _ in 0..<10 { press(.volumeDown, pause: 0.2) }
+        sleep(3)
+    }
+
     private func press(_ button: XCUIDevice.Button, pause: TimeInterval = 1.5) {
         let name = button == .volumeUp ? "UP" : "DOWN"
         print("VOLBENCH PRESS \(name) \(Date().timeIntervalSince1970)")
