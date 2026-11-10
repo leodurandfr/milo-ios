@@ -1161,3 +1161,63 @@ struct ArtworkConversionTests {
         #expect(MiloAPIClient.jpegNormalized(Data("pas une image".utf8)) == nil)
     }
 }
+
+/// La sérialisation de l'enregistrement du token widget.
+///
+/// Jusqu'au 10/11/2026, `SerialFlights` bouclait tant qu'une tentative était
+/// retenue, et seul son lanceur l'effaçait. Un appelant qui reprenait avant lui
+/// tournait sans fin en gardant l'acteur : un cœur à 100 % sur l'iPhone, tant
+/// que l'app vivait. Ces tests échouaient tous contre cette version.
+struct SerialFlightsTests {
+
+    /// Compte les travaux en vol, le maximum atteint, et les appelants revenus.
+    private actor Gauge {
+        var current = 0, peak = 0, done = 0, returned = 0
+        func enter() { current += 1; peak = max(peak, current) }
+        func leave() { current -= 1; done += 1 }
+        func callerReturned() { returned += 1 }
+    }
+
+    /// Lance `callers` appelants ensemble et rend la main au plus tard après
+    /// `timeout`. Une boucle sans suspension ne se laisse pas annuler : on ne
+    /// l'attend donc pas, on compte les appelants revenus.
+    private func runConcurrently(callers: Int, workSleep: Duration?,
+                                 timeout: Duration = .seconds(3)) async -> Gauge {
+        let flights = SerialFlights()
+        let gauge = Gauge()
+        for _ in 0..<callers {
+            Task.detached {
+                await flights.run {
+                    await gauge.enter()
+                    if let workSleep { try? await Task.sleep(for: workSleep) }
+                    await gauge.leave()
+                }
+                await gauge.callerReturned()
+            }
+        }
+        let clock = ContinuousClock()
+        let deadline = clock.now + timeout
+        while clock.now < deadline, await gauge.returned < callers {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return gauge
+    }
+
+    @Test("Des appelants simultanés sur un travail instantané rendent tous la main",
+          arguments: [2, 3, 8, 32])
+    func instantWorkDoesNotSpin(callers: Int) async {
+        let gauge = await runConcurrently(callers: callers, workSleep: nil)
+        #expect(await gauge.returned == callers,
+                "des appelants ne sont jamais revenus : la boucle d'attente tourne")
+        #expect(await gauge.done == callers)
+        #expect(await gauge.peak <= 1)
+    }
+
+    @Test("Un travail qui prend du temps passe un par un, sans en perdre")
+    func slowWorkIsSerialized() async {
+        let gauge = await runConcurrently(callers: 5, workSleep: .milliseconds(30))
+        #expect(await gauge.returned == 5)
+        #expect(await gauge.done == 5)
+        #expect(await gauge.peak == 1)
+    }
+}
