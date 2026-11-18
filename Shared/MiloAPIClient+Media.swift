@@ -462,13 +462,25 @@ extension MiloAPIClient {
     /// et iOS pourrait l'adopter comme nouvelle base — ou non, ce n'est pas
     /// mesuré. Un rendu qui ne bouge pas ne pose pas la question. Voir
     /// `SystemVolumeModel`.
+    ///
+    /// **Ni égal à ce qu'iOS vient de poser** (`posed`). Depuis qu'iOS engage
+    /// un appui à partir de notre rendu, écart compris (18/11, 23:48:06 :
+    /// 0,4107 + 1/16 = 0,4732), un pas fait depuis Milō retombe pile sur sa
+    /// demande une fois l'écart rajouté : plus aucun `MPLogVolume` après la
+    /// commande, et la barre de l'écran verrouillé restait figée jusqu'au
+    /// réveil de l'écran. L'écart passe alors de l'autre côté ; il alterne
+    /// d'un appui à l'autre, et ne dérive donc pas.
     static func displayedLevel(optimistic: Double?, reported: Double,
-                               confirmed: Double? = nil) -> Double {
+                               confirmed: Double? = nil, posed: Double? = nil) -> Double {
         guard let level = requestedLevel(optimistic: optimistic, reported: reported,
                                          confirmed: confirmed)
         else { return renderedLevel(reported) }
-        let raised = level + acknowledgedOffset
-        return renderedLevel(raised <= 1 ? raised : level - acknowledgedOffset)
+        let offsets = [level + acknowledgedOffset, level - acknowledgedOffset,
+                       level - 2 * acknowledgedOffset].filter { $0 <= 1 }
+        let fresh = offsets.first { shown in
+            posed.map { abs(renderedLevel(shown) - $0) >= acknowledgedOffset / 2 } ?? true
+        }
+        return renderedLevel(fresh ?? offsets[0])
     }
 
     /// Le même niveau, sans l'écart de confirmation : celui sur lequel se

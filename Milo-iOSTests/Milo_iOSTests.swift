@@ -737,6 +737,33 @@ struct SystemVolumeModelTests {
         #expect(close(second.level, 0.4703, 0.000_1))
     }
 
+    /// 18/11, 23:48:06 → 23:50:48 : iOS engage depuis notre rendu, écart
+    /// compris (0,4107 + 1/16 = 0,4732), on écrit un pas depuis Milō (0,4727)
+    /// et l'écart le ramenait pile sur la demande : la barre ne se redessinait
+    /// plus. Le rendu n'est jamais ce qu'iOS a posé, et rien ne dérive.
+    @Test("Après chaque appui, le rendu diffère de ce qu'iOS a posé, sans dériver")
+    func renderNeverEqualsWhatIOSPosed() {
+        var model = SystemVolumeModel()
+        var base = 0.4102
+        var shown = MiloAPIClient.displayedLevel(optimistic: base, reported: base)
+        model.observe(shown, session: "s", duringCommand: false, now: 0)
+        var now = 100.0
+        for up in [true, true, true, false, false, false, false, false, true, true] {
+            let posed = shown + (up ? 1 : -1) * SystemVolumeModel.step
+            let command = model.obey(posed: posed, shown: base, now: now)
+            #expect(command.press?.up == up)
+            base = command.level
+            shown = MiloAPIClient.displayedLevel(optimistic: base, reported: base, posed: posed)
+            #expect(abs(shown - posed) >= MiloAPIClient.acknowledgedOffset / 2)
+            #expect(abs(shown - base) <= MiloAPIClient.acknowledgedOffset + 0.000_001)
+            model.observe(shown, session: "s", duringCommand: true, now: now + 0.02)
+            model.returned(at: now + 0.025)
+            now += 2
+        }
+        // Cinq « + », cinq « − » : retour au départ, à l'écart près.
+        #expect(close(base, 0.4102, 0.001))
+    }
+
     /// Ce qui manquait : à rapport 1, la barre va d'un bout à l'autre, et le
     /// rapport reste à 1 après le geste.
     @Test("À rapport 1, la barre atteint le haut et le bas")

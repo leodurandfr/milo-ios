@@ -814,8 +814,11 @@ final class MiloRemoteSession: @MainActor RemoteMediaSessionRepresentable {
         let optimistic = MiloAPIClient.optimisticLevel(mac: device.id)
         let confirmed = MiloAPIClient.lastRequestedLevel(mac: device.id)
         let reported = Double(device.volume)
+        // Ce qu'iOS a posé en dernier : rendu tel quel, il ne redessine pas la
+        // barre. Voir `MiloAPIClient.displayedLevel`.
+        let posed = SystemVolumeModel.update { $0.lastPosed }
         return (Float(MiloAPIClient.displayedLevel(optimistic: optimistic, reported: reported,
-                                                   confirmed: confirmed)),
+                                                   confirmed: confirmed, posed: posed)),
                 Float(MiloAPIClient.baseLevel(optimistic: optimistic, reported: reported,
                                               confirmed: confirmed)))
     }
