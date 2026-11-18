@@ -703,6 +703,40 @@ struct SystemVolumeModelTests {
         #expect(close(model.ratio, 1))
     }
 
+    /// 18/11, 19:17:35 : le modèle suit 0,8354, appris de changements faits
+    /// ailleurs ; iOS pose 0,6342667 = 0,6968 − 1/16, au rapport 1. Sous
+    /// 0,8354, un « + » l'expliquait à 1,5 % près, et Milō montait.
+    @Test("Un « − » posé exactement au rapport 1 l'emporte sur un « + » au rapport suivi")
+    func exactMinusBeatsTheTrackedRatio() {
+        var model = SystemVolumeModel()
+        seen(&model, 0.6968 / 0.8354, 0.6968)
+        #expect(close(model.ratio, 0.8354, 0.001))
+
+        let command = model.obey(posed: 0.6342667, shown: 0.6968, now: 100)
+        #expect(command.press?.up == false)
+        #expect(command.learned)
+        #expect(close(command.level, 0.6343, 0.000_1))
+        #expect(close(model.ratio, 1, 0.000_1))
+    }
+
+    /// 18/11, 19:17:43 → 19:17:44 : un « − » reconnu sous 0,8723, puis un
+    /// second 1,3 s plus tard, posé pile au rendu − 1/16 (0,5333 → 0,4708).
+    /// Ce qu'iOS venait de poser (0,4647) en faisait un « + » sous 0,893.
+    @Test("Un « − » rapproché, posé exactement depuis notre rendu, reste un « − »")
+    func exactMinusAfterAPress() {
+        var model = SystemVolumeModel()
+        seen(&model, 0.5958 / 0.8723, 0.5958)
+        let first = model.obey(posed: 0.46470898, shown: 0.5953, now: 100)
+        #expect(first.press?.up == false)
+        model.observe(0.5333, session: "s", duringCommand: true, now: 100.04)
+        model.returned(at: 100.045)
+
+        let second = model.obey(posed: 0.47079998, shown: 0.5328, now: 101.293)
+        #expect(second.press?.up == false)
+        #expect(second.level < 0.5328)
+        #expect(close(second.level, 0.4703, 0.000_1))
+    }
+
     /// Ce qui manquait : à rapport 1, la barre va d'un bout à l'autre, et le
     /// rapport reste à 1 après le geste.
     @Test("À rapport 1, la barre atteint le haut et le bas")
@@ -745,13 +779,14 @@ struct SystemVolumeModelTests {
     }
 
     /// Revue du 29/10 : baissé ailleurs de 0,6 à 0,3 (rapport 0,5), toucher à
-    /// 0,475 puis jusqu'en haut. Sous 1, le premier rappel se lit « − » ; il
+    /// 0,48 puis jusqu'en haut. Sous 1, le premier rappel se lit « − » ; il
     /// fait son pas, mais n'apprend pas 1 — le glissement plafonnait à 0,5.
+    /// Pas 0,475 : 0,5 × 0,475 est pile 0,3 − 1/16, un « − » exact.
     @Test("Un toucher lu en appui sous un autre rapport ne plafonne pas la barre")
     func touchReadAsAPressUnderAnotherRatio() {
         var model = SystemVolumeModel()
         seen(&model, 0.6, 0.3)
-        let first = model.obey(posed: 0.5 * 0.475, shown: 0.3, now: 100)
+        let first = model.obey(posed: 0.5 * 0.48, shown: 0.3, now: 100)
         #expect(first.press?.up == false)
         #expect(!first.learned)
         #expect(first.level >= 0.3 - SystemVolumeModel.step - 0.000_1)

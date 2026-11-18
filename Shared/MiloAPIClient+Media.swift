@@ -828,7 +828,14 @@ struct SystemVolumeModel: Codable, Equatable {
         // au rejeu, un toucher à 0,475 sous un rapport de 0,5 se lisait « − »
         // sous 1, et le glissement qui suivait plafonnait à 0,5. Un tel appui
         // fait son pas, mais ne change le rapport que confirmé par le suivant.
-        var press = recognize(candidates, priors: [ratio])
+        //
+        // Mais d'abord l'appui qu'iOS a posé **exactement** — affiché ± 1/16,
+        // à la précision d'un Float : rapport 1, aucune coïncidence possible.
+        // Le 18/11 à 19:17:35, le modèle suivait 0,835 (appris de changements
+        // faits ailleurs) quand iOS posait affiché − 1/16 au rapport 1 ; le
+        // « + » sous 0,835 s'accordait à 1,5 % près, et cinq « − » ont monté
+        // Milō.
+        var press = Self.exact(posed, among: candidates) ?? recognize(candidates, priors: [ratio])
         var learned = press != nil
         // Lu à tort en appui, un doigt ne coûte qu'un pas ; lu à tort en doigt,
         // un appui sous un rapport faux irait n'importe où.
@@ -911,6 +918,21 @@ struct SystemVolumeModel: Codable, Equatable {
                 return Reading(up: up, commit: commit, ratio: ratio)
             }
         }
+    }
+
+    /// En deçà, un niveau posé **est** affiché ± 1/16 : les deux sont des
+    /// Float (~6e-8 près de 0,5), et un rapport < 1 qui y tomberait par
+    /// hasard n'a qu'une chance sur des milliers.
+    static let exactness = 0.000_05
+
+    /// L'appui qu'iOS a posé exactement depuis l'un des affichages, s'ils
+    /// s'accordent tous sur son sens ; sinon rien, et le rapport tranche.
+    private static func exact(_ posed: Double, among candidates: [Reading]) -> Reading? {
+        let exact = candidates.filter { reading in
+            reading.commit.map { $0 > silent && abs($0 - posed) <= exactness } ?? false
+        }
+        guard let first = exact.first, exact.allSatisfy({ $0.up == first.up }) else { return nil }
+        return first
     }
 
     /// L'appui qui s'accorde au rapport suivi, au dernier reconnu — qu'un push
