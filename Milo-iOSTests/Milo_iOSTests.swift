@@ -1283,3 +1283,57 @@ struct SerialFlightsTests {
         #expect(await gauge.peak == 1)
     }
 }
+
+/// Ce que l'app pousse à la carte comme enceintes, depuis `/api/volume/state`.
+///
+/// Le 25/11/2026 à 14:42:56.000, l'iPhone se verrouillait pendant une passe de
+/// l'app : la requête de volume, annulée, est devenue `devices: []`, poussée à
+/// la session neuve. La carte a montré sa pochette et son titre, et une barre
+/// de volume vide et inerte jusqu'au changement de volume suivant, deux
+/// minutes plus tard. Voir `MiloVolumeSpeakers`.
+struct VolumeSpeakersTests {
+
+    /// `/api/volume/state` tel que Milō le servait à 14:42 : trois enceintes
+    /// à 0,6505, plus une hors ligne et une sans réglage, que Milō ne moyenne
+    /// pas.
+    private let payload = """
+        {"status": "success", "data": {"mode": "multiroom", "global_volume": 0.6505,
+         "clients": {
+           "2c:cf:67:b9:46:6f": {"volume": 0.6505, "available": true, "volume_control": true},
+           "dc:a6:32:7e:d3:43": {"volume": 0.6505, "available": true, "volume_control": true},
+           "d8:3a:dd:68:e7:e4": {"volume": 0.6505, "available": true, "volume_control": true},
+           "aa:bb:cc:dd:ee:01": {"volume": 0.2, "available": false, "volume_control": true},
+           "aa:bb:cc:dd:ee:02": {"volume": 0.9, "available": true, "volume_control": false}
+         }}}
+        """
+
+    @Test("Une carte neuve montre aussitôt le niveau que Milō rapporte")
+    func freshCardShowsTheReportedLevel() throws {
+        let speakers = try #require(MiloVolumeSpeakers.parse(Data(payload.utf8)))
+        #expect(speakers.map(\.id) == ["2c:cf:67:b9:46:6f", "d8:3a:dd:68:e7:e4", "dc:a6:32:7e:d3:43"])
+        #expect(speakers.allSatisfy { $0.volume == 0.6505 })
+
+        // Ce que l'extension en rend pour `milo-system` sur une carte neuve :
+        // rien de demandé, rien de confirmé, et seulement ce qu'iOS a posé sur
+        // une session d'avant (le modèle le reporte d'une session à l'autre).
+        let reported = speakers.map(\.volume).reduce(0, +) / Double(speakers.count)
+        let shown = MiloAPIClient.displayedLevel(optimistic: nil, reported: reported,
+                                                 confirmed: nil, posed: 0.4838)
+        #expect(abs(shown - 0.6505) < 1e-9)
+    }
+
+    @Test("Une lecture ratée ou annulée ne se lit pas « aucune enceinte »")
+    func aFailedReadIsUnknownNotEmpty() {
+        // La requête annulée de 14:42:56.000 ne rendait aucune donnée ; un
+        // corps d'erreur n'en dit pas plus. Ni l'un ni l'autre ne vide la barre.
+        #expect(MiloVolumeSpeakers.parse(Data()) == nil)
+        #expect(MiloVolumeSpeakers.parse(Data(#"{"status": "error", "message": "busy"}"#.utf8)) == nil)
+        #expect(MiloVolumeSpeakers.parse(Data(#"{"status": "success", "data": {}}"#.utf8)) == nil)
+    }
+
+    @Test("Milō sans enceinte réglable, lui, se pousse tel quel : une liste vide")
+    func noAdjustableSpeakerIsAnEmptyList() {
+        let none = #"{"status": "success", "data": {"clients": {}}}"#
+        #expect(MiloVolumeSpeakers.parse(Data(none.utf8)) == [])
+    }
+}
