@@ -311,7 +311,7 @@ enum MiloNowPlayingBridge {
 
             while !Task.isCancelled {
                 await refresh()
-                try? await Task.sleep(for: .seconds(2))
+                await waitForNextPass()
             }
         }
 
@@ -320,6 +320,34 @@ enum MiloNowPlayingBridge {
         // passage toutes les dix minutes.
         Task { await MiloAPIClient.primeFavoriteStationArtwork() }
     }
+
+    /// Deux secondes entre deux passes — sauf quand Milō joue et que le
+    /// système ne tient aucune carte : le rapport de la passe vient de faire
+    /// partir le `start` de Milō, et on guette la session qu'il ouvre pour la
+    /// réclamer dès qu'elle paraît.
+    ///
+    /// `requestToBecomeSystemPrimary()` exige le premier plan, et une session
+    /// née d'un push ne peut pas réclamer l'écran elle-même. Le `start` met
+    /// une seconde environ à devenir une session ici ; attendue au rythme de
+    /// deux secondes, la carte n'était réclamée que deux à trois secondes
+    /// après l'ouverture de l'app, et un aller-retour plus court la laissait
+    /// hors de l'écran verrouillé (25/11/2026).
+    private static func waitForNextPass() async {
+        guard !systemHoldsAny, playingSince != nil else {
+            try? await Task.sleep(for: .seconds(2))
+            return
+        }
+        for _ in 0..<Int(2 / startWatchInterval) {
+            try? await Task.sleep(for: .seconds(startWatchInterval))
+            if Task.isCancelled { return }
+            let held = (try? await RemoteMediaSession<MiloSessionAttributes>.sessions()) ?? []
+            if !held.isEmpty { return }
+        }
+    }
+
+    /// Un quart de seconde : à côté de la seconde du `start`, et quatre
+    /// énumérations par seconde ne durent que le temps qu'il arrive.
+    private static let startWatchInterval: TimeInterval = 0.25
 
     static func stopPump() {
         pump?.cancel()
