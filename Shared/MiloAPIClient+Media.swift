@@ -865,7 +865,9 @@ struct SystemVolumeModel: Codable, Equatable {
         suspects = learned || candidates.isEmpty ? nil
             : press.flatMap { $0.ratio.map { [$0] } } ?? candidates.compactMap(\.ratio)
 
-        let expected = press.map { $0.commit ?? 0 } ?? finger(ratio)
+        // Le rapport sous lequel un doigt se lit, avant que ce rappel le change.
+        let tracked = ratio
+        let expected = press.map { $0.commit ?? 0 } ?? finger(tracked)
         if learned, let ratio = press?.ratio { anchor = ratio }
 
         // iOS vient de prendre `expected` pour plafond et ce qu'il a posé pour
@@ -879,16 +881,26 @@ struct SystemVolumeModel: Codable, Equatable {
         lastPosed = posed
         lastCommit = expected
 
+        // Milō, sauf si le rapport de Milō dit autre chose depuis plus d'une
+        // seconde sans geste de notre part : une valeur optimiste encore
+        // fraîche pouvait cacher un changement fait ailleurs.
+        var from = base
+        if let reported, now - lastAt > Self.settled, abs(reported - base) > Self.step {
+            from = reported
+        }
         var level = expected
         if let press {
-            // Milō, sauf si le rapport de Milō dit autre chose depuis plus d'une
-            // seconde sans geste de notre part : une valeur optimiste encore
-            // fraîche pouvait cacher un changement fait ailleurs.
-            var from = base
-            if let reported, now - lastAt > Self.settled, abs(reported - base) > Self.step {
-                from = reported
-            }
             level = min(max(from + (press.up ? Self.step : -Self.step), 0), 1)
+        } else if !following, tracked < 1 - Self.tolerance {
+            // Un doigt seul, qui ne suit aucun rappel, ne s'éloigne pas de plus
+            // d'un pas quand il se lit sous un rapport < 1 : posé ÷ rapport
+            // amplifie alors ce qu'iOS a posé, et sous un rapport faux va
+            // n'importe où — le 04/12 à 00:54:53, 0,0625 ÷ 0,06 a mis Milō au
+            // maximum depuis le plancher. Au rapport 1, le doigt est ce qu'iOS
+            // a posé, et un toucher loin du curseur y mène Milō. Un vrai
+            // glissement enchaîne les rappels, et ceux qui suivent écrivent
+            // le doigt en absolu.
+            level = min(max(level, from - Self.step), from + Self.step)
         }
         lastAt = now
         // Un appui reconnu vient de poser plafond et référence : `ratio` est déjà le sien.
@@ -902,12 +914,23 @@ struct SystemVolumeModel: Codable, Equatable {
     }
 
     /// Ce que la carte pouvait afficher quand l'appui est parti : notre rendu ;
-    /// celui d'avant s'il vient de changer ; et, juste après un rappel, ce
-    /// qu'iOS a posé ou attendait.
+    /// celui d'avant s'il vient de changer ; juste après un rappel, ce qu'iOS
+    /// a posé ou attendait ; et ce qu'il a posé, aussi longtemps que notre
+    /// rendu n'a pas changé depuis.
+    ///
+    /// Un rendu inchangé ne redessine rien : iOS garde ce qu'il a posé. Le
+    /// 04/12 à 00:40:09, un « − » depuis le plancher a posé 0 ; l'extension a
+    /// rendu 0,01 pendant quatorze minutes sans un `MPLogVolume`, et le « + »
+    /// de 00:54:53 est parti de 0 (posé 0,0625, rapport 1). Le modèle ne
+    /// regardait plus que 0,01, n'y a trouvé aucun appui, et a écrit un doigt.
     private func displays(_ shown: Double, now: TimeInterval) -> [Double] {
         var displays = [shown]
         if now - seenAt < Self.renderLag, let previousSeen { displays.append(previousSeen) }
-        if now - lastAt < Self.shownFor { displays += [lastCommit, lastPosed].compactMap { $0 } }
+        if now - lastAt < Self.shownFor {
+            displays += [lastCommit, lastPosed].compactMap { $0 }
+        } else if seenAt <= lastAt, let lastPosed {
+            displays.append(lastPosed)
+        }
         return displays
     }
 

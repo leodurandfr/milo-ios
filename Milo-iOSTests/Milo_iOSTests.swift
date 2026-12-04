@@ -1151,6 +1151,65 @@ struct SystemVolumeModelTests {
         #expect(command.press?.up == false)
         #expect(command.level == 0)
     }
+
+    /// 04/12, 00:27 → 00:54:53 : des baisses sur Milo-Mac font apprendre 0,06
+    /// (0,01 ÷ 0,1667) ; un « − » depuis le plancher pose 0 à 00:40:09 ; le
+    /// rendu reste 0,01 et iOS garde 0. Quatorze minutes plus tard, un « + »
+    /// pose 0,0625 = 0 + 1/16 au rapport 1, Milō relu à 0. Lu doigt sous 0,06,
+    /// il écrivait 1,0.
+    func floorAfterMiloMac() -> SystemVolumeModel {
+        var model = SystemVolumeModel()
+        seen(&model, 0.01, 0.0417, 0.125, 0.1667, 0.0833, 0.01)
+        #expect(close(model.ratio, 0.06, 0.0001))
+        let minus = model.obey(posed: 0, shown: 0.01, reported: 0.01, now: 100)
+        #expect(minus.press?.up == false)
+        #expect(minus.level == 0)
+        model.returned(at: 100.04)
+        model.observe(0.01, session: "s", duringCommand: true, now: 100.05)
+        model.observe(0.01, session: "s", duringCommand: false, now: 340)
+        return model
+    }
+
+    @Test("Un « + » parti de ce qu'iOS a posé il y a longtemps, rendu inchangé, est un appui exact")
+    func plusFromALongPosedZero() {
+        var model = floorAfterMiloMac()
+        let command = model.obey(posed: 0.0625, shown: 0.01, reported: 0, now: 984)
+        #expect(command.press?.up == true)
+        #expect(command.learned)
+        #expect(close(command.level, 0.0725, 1e-9))
+        #expect(close(model.ratio, 1, 1e-9))
+    }
+
+    @Test("Un rendu changé depuis : ce qu'iOS avait posé n'est plus un affichage")
+    func posedForgottenOnceTheRenderChanged() {
+        var model = floorAfterMiloMac()
+        seen(&model, 0.3, from: 500)
+        let command = model.obey(posed: 0.0625, shown: 0.3, reported: 0.3, now: 984)
+        #expect(command.press == nil)
+        // Lu doigt, au rapport 1 : ce qu'iOS a posé.
+        #expect(close(command.level, 0.0625, 1e-9))
+    }
+
+    @Test("Un doigt isolé ne s'éloigne pas de plus d'un pas de Milō")
+    func isolatedFingerMovesOneStep() {
+        var model = SystemVolumeModel()
+        seen(&model, 0.8, 0.05)   // rapport suivi 0,0625
+        // Aucun appui depuis 0,05 n'explique 0,3 ; sous 0,0625, le doigt vaudrait 1.
+        let command = model.obey(posed: 0.3, shown: 0.05, reported: 0.05, now: 100)
+        #expect(command.press == nil)
+        #expect(command.expected == 1)
+        #expect(close(command.level, 0.05 + 1.0 / 16, 1e-9))
+    }
+
+    @Test("Sous un rapport < 1, un glissement écrit le doigt en absolu dès le deuxième rappel")
+    func slideStillWritesTheFinger() {
+        var model = SystemVolumeModel()
+        seen(&model, 0.8, 0.4)   // rapport suivi 0,5
+        let levels = slide(&model, [0.1, 0.125, 0.15], shown: 0.4)
+        #expect(close(levels[0], 0.4 - 1.0 / 16, 1e-9))
+        #expect(close(levels[1], 0.25, 1e-9))
+        #expect(close(levels[2], 0.3, 1e-9))
+    }
 }
 
 /// L'environnement APNs déclaré à Milō pour chaque token.
