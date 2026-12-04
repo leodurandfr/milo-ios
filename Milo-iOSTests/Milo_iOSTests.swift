@@ -1201,6 +1201,27 @@ struct SystemVolumeModelTests {
         #expect(close(command.level, 0.05 + 1.0 / 16, 1e-9))
     }
 
+    /// 04/12, 10:15:21–24 : « + » maintenu 2,8 s sous iOS 27.2.1. Après le
+    /// premier appui et la pause de répétition (~0,6 s), iOS rappelle toutes
+    /// les ~100 ms, chaque fois exactement le posé d'avant + 1/16 : sous
+    /// `dragGap`, c'était lu « doigt ». Ici sous un rapport suivi périmé.
+    @Test("Un bouton maintenu à ~100 ms reste une suite d'appuis, d'un pas chacun")
+    func fastHeldButtonIsNotADrag() {
+        var model = SystemVolumeModel()
+        seen(&model, 0.8, 0.05)   // rapport suivi 0,0625, périmé
+        var now = 100.0
+        var milo = 0.05
+        for (i, posed) in [0.1125, 0.175, 0.2375, 0.3, 0.3625, 0.425].enumerated() {
+            let command = model.obey(posed: posed, shown: milo, now: now)
+            #expect(command.press?.up == true)
+            #expect(close(command.level, milo + 1.0 / 16, 1e-9))
+            milo = command.level
+            model.observe(milo + 0.0005, session: "s", duringCommand: true, now: now + 0.02)
+            model.returned(at: now + 0.02)
+            now += i == 0 ? 0.6 : 0.105
+        }
+    }
+
     @Test("Sous un rapport < 1, un glissement écrit le doigt en absolu dès le deuxième rappel")
     func slideStillWritesTheFinger() {
         var model = SystemVolumeModel()

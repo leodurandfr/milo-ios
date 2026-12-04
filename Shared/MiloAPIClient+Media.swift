@@ -833,6 +833,12 @@ struct SystemVolumeModel: Codable, Equatable {
         let shown = displayed(base)
         let finger = { (ratio: Double) in min(max(posed / ratio, 0), 1) }
         let candidates = following ? [] : Self.candidates(posed, among: displays(shown, now: now))
+        // Dans le sillage d'un rappel, seul un pas exact depuis ce qu'iOS
+        // vient de poser, hors des bornes où le pas est rogné.
+        let repeated = following
+            ? Self.candidates(posed, among: lastPosed.map { [$0] } ?? [])
+                .filter { ($0.commit ?? 0) < 1 - Self.silent }
+            : candidates
 
         // L'appui qui s'accorde au rapport suivi fait foi. Un autre rapport —
         // le dernier reconnu, 1, ou ce qu'a supposé le rappel d'avant — peut
@@ -847,7 +853,14 @@ struct SystemVolumeModel: Codable, Equatable {
         // faits ailleurs) quand iOS posait affiché − 1/16 au rapport 1 ; le
         // « + » sous 0,835 s'accordait à 1,5 % près, et cinq « − » ont monté
         // Milō.
-        var press = Self.exact(posed, among: candidates) ?? recognize(candidates, priors: [ratio])
+        //
+        // Même dans le sillage d'un rappel : sous iOS 27.2.1, un bouton
+        // maintenu se répète toutes les ~100 ms (04/12, 10:12:16), sous
+        // `dragGap`, et se lisait « doigt ». Sans effet au rapport 1, il aurait
+        // écrit posé ÷ rapport en absolu sous un autre. Seul compte alors le
+        // posé d'avant ± 1/16, exact : un doigt n'y tombe pas à 5e-5 près, et
+        // en haut de course, où le pas est rogné à 1, tout posé à 1 le serait.
+        var press = Self.exact(posed, among: repeated) ?? recognize(candidates, priors: [ratio])
         var learned = press != nil
         // Lu à tort en appui, un doigt ne coûte qu'un pas ; lu à tort en doigt,
         // un appui sous un rapport faux irait n'importe où.
